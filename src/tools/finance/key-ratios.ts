@@ -19,7 +19,7 @@ export const getKeyRatios = new DynamicStructuredTool({
   func: async (input) => {
     const ticker = input.ticker.trim().toUpperCase();
     const params = { ticker };
-    const { data, url } = await api.get('/financial-metrics/snapshot/', params);
+    const { data, url } = await api.get('/financial-metrics/snapshot/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(data.snapshot || {}, [url]);
   },
 });
@@ -72,7 +72,7 @@ export const getHistoricalKeyRatios = new DynamicStructuredTool({
   schema: HistoricalKeyRatiosInputSchema,
   func: async (input) => {
     const params: Record<string, string | number | undefined> = {
-      ticker: input.ticker,
+      ticker: input.ticker.trim().toUpperCase(),
       period: input.period,
       limit: input.limit,
       report_period: input.report_period,
@@ -81,7 +81,7 @@ export const getHistoricalKeyRatios = new DynamicStructuredTool({
       report_period_lt: input.report_period_lt,
       report_period_lte: input.report_period_lte,
     };
-    const { data, url } = await api.get('/financial-metrics/', params);
+    const { data, url } = await api.get('/financial-metrics/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(
       stripFieldsDeep(data.financial_metrics || [], REDUNDANT_FINANCIAL_FIELDS),
       [url]

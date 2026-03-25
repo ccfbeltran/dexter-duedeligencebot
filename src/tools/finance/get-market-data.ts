@@ -141,70 +141,66 @@ export function createGetMarketData(model: string): DynamicStructuredTool {
         systemPrompt: buildRouterPrompt(),
         tools: MARKET_DATA_TOOLS,
       });
-      const aiMessage = response as AIMessage;
 
-      // 2. Check for tool calls
-      const toolCalls = aiMessage.tool_calls as ToolCall[];
-      if (!toolCalls || toolCalls.length === 0) {
+      // 2. Safely extract tool calls with runtime checks
+      const aiMessage = response as AIMessage;
+      const toolCalls: ToolCall[] = Array.isArray(aiMessage?.tool_calls) ? aiMessage.tool_calls : [];
+      if (toolCalls.length === 0) {
         return formatToolResult({ error: 'No tools selected for query' }, []);
       }
 
-      // 3. Execute tool calls in parallel
+      // 3. Execute tool calls in parallel — use allSettled so one failure doesn't kill the rest
       const toolNames = [...new Set(toolCalls.map(tc => formatSubToolName(tc.name)))];
       onProgress?.(`Fetching from ${toolNames.join(', ')}...`);
-      const results = await Promise.all(
+
+      const settled = await Promise.allSettled(
         toolCalls.map(async (tc) => {
-          try {
-            const tool = MARKET_DATA_TOOL_MAP.get(tc.name);
-            if (!tool) {
-              throw new Error(`Tool '${tc.name}' not found`);
-            }
-            const rawResult = await tool.invoke(tc.args);
-            const result = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
-            const parsed = JSON.parse(result);
-            return {
-              tool: tc.name,
-              args: tc.args,
-              data: parsed.data,
-              sourceUrls: parsed.sourceUrls || [],
-              error: null,
-            };
-          } catch (error) {
-            return {
-              tool: tc.name,
-              args: tc.args,
-              data: null,
-              sourceUrls: [],
-              error: error instanceof Error ? error.message : String(error),
-            };
+          const tool = MARKET_DATA_TOOL_MAP.get(tc.name);
+          if (!tool) {
+            throw new Error(`Tool '${tc.name}' not found`);
           }
+          const rawResult = await tool.invoke(tc.args);
+          const resultStr = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(resultStr);
+          } catch {
+            throw new Error(`Invalid JSON from tool '${tc.name}'`);
+          }
+          return {
+            tool: tc.name,
+            args: tc.args,
+            data: parsed.data,
+            sourceUrls: (parsed.sourceUrls as string[]) || [],
+          };
         })
       );
 
-      // 4. Combine results
-      const successfulResults = results.filter((r) => r.error === null);
-      const failedResults = results.filter((r) => r.error !== null);
-
-      // Collect all source URLs
-      const allUrls = results.flatMap((r) => r.sourceUrls);
-
-      // Build combined data structure
+      // 4. Combine results — separate successes from failures
+      const allUrls: string[] = [];
       const combinedData: Record<string, unknown> = {};
+      const errors: Array<{ tool: string; error: string }> = [];
 
-      for (const result of successfulResults) {
-        // Use tool name as key, or tool_ticker for multiple calls to same tool
-        const ticker = (result.args as Record<string, unknown>).ticker as string | undefined;
-        const key = ticker ? `${result.tool}_${ticker}` : result.tool;
-        combinedData[key] = result.data;
+      for (let i = 0; i < settled.length; i++) {
+        const outcome = settled[i];
+        const tc = toolCalls[i];
+        if (outcome.status === 'fulfilled') {
+          const { data, sourceUrls } = outcome.value;
+          allUrls.push(...sourceUrls);
+          const args = tc.args as Record<string, unknown> | undefined;
+          const ticker = typeof args?.ticker === 'string' ? args.ticker : undefined;
+          const key = ticker ? `${tc.name}_${ticker}` : tc.name;
+          combinedData[key] = data;
+        } else {
+          errors.push({
+            tool: tc.name,
+            error: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason),
+          });
+        }
       }
 
-      // Add errors if any
-      if (failedResults.length > 0) {
-        combinedData._errors = failedResults.map((r) => ({
-          tool: r.tool,
-          args: r.args,
-          error: r.error,
-        }));
+      if (errors.length > 0) {
+        combinedData._errors = errors;
       }
 
       return formatToolResult(combinedData, allUrls);

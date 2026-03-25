@@ -41,7 +41,7 @@ export const getInsiderTrades = new DynamicStructuredTool({
   schema: InsiderTradesInputSchema,
   func: async (input) => {
     const params: Record<string, string | number | undefined> = {
-      ticker: input.ticker.toUpperCase(),
+      ticker: input.ticker.trim().toUpperCase(),
       limit: input.limit,
       filing_date: input.filing_date,
       filing_date_gte: input.filing_date_gte,
@@ -49,7 +49,7 @@ export const getInsiderTrades = new DynamicStructuredTool({
       filing_date_gt: input.filing_date_gt,
       filing_date_lt: input.filing_date_lt,
     };
-    const { data, url } = await api.get('/insider-trades/', params);
+    const { data, url } = await api.get('/insider-trades/', params, { cacheable: true, maxAgeHours: 12 });
     return formatToolResult(
       stripFieldsDeep(data.insider_trades || [], REDUNDANT_INSIDER_FIELDS),
       [url]

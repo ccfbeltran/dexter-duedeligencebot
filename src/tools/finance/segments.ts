@@ -25,13 +25,13 @@ export const getSegmentedRevenues = new DynamicStructuredTool({
   schema: SegmentedRevenuesInputSchema,
   func: async (input) => {
     const params = {
-      ticker: input.ticker,
+      ticker: input.ticker.trim().toUpperCase(),
       period: input.period,
       limit: input.limit,
     };
-    const { data, url } = await api.get('/financials/segmented-revenues/', params);
+    const { data, url } = await api.get('/financials/segmented-revenues/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(
-      stripFieldsDeep(data.segmented_revenues || {}, REDUNDANT_FINANCIAL_FIELDS),
+      stripFieldsDeep(data.segmented_revenues || [], REDUNDANT_FINANCIAL_FIELDS),
       [url]
     );
   },

@@ -21,10 +21,10 @@ export const getAnalystEstimates = new DynamicStructuredTool({
   schema: AnalystEstimatesInputSchema,
   func: async (input) => {
     const params = {
-      ticker: input.ticker,
+      ticker: input.ticker.trim().toUpperCase(),
       period: input.period,
     };
-    const { data, url } = await api.get('/analyst-estimates/', params);
+    const { data, url } = await api.get('/analyst-estimates/', params, { cacheable: true, maxAgeHours: 12 });
     return formatToolResult(data.analyst_estimates || [], [url]);
   },
 });

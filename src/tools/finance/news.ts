@@ -23,7 +23,7 @@ export const getCompanyNews = new DynamicStructuredTool({
       ticker: input.ticker.trim().toUpperCase(),
       limit: Math.min(input.limit, 10),
     };
-    const { data, url } = await api.get('/news', params);
+    const { data, url } = await api.get('/news', params, { cacheable: true, maxAgeHours: 6 });
     return formatToolResult((data.news as unknown[]) || [], [url]);
   },
 });

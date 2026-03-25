@@ -164,6 +164,25 @@ Then open WhatsApp, go to your own chat (message yourself), and ask Dexter a que
 
 For detailed setup instructions, configuration options, and troubleshooting, see the [WhatsApp Gateway README](src/gateway/channels/whatsapp/README.md).
 
+## 📑 Deep DD Report Generator
+
+Generate professional investment research PDFs by combining YouTube signal data with Dexter's autonomous financial analysis. The report generator runs Dexter in headless mode on 30+ stocks, producing a comprehensive PDF with executive summary, verdict tables, sentiment charts, theme breakdowns, and full DD analysis per stock.
+
+**Quick start (free, $0 cost):**
+```bash
+cd report_generator
+jupyter notebook Deep_DD_Test.ipynb    # 3 free tickers: AAPL, NVDA, MSFT
+```
+
+**Production run (30 stocks):**
+```bash
+jupyter notebook Deep_DD_Report.ipynb  # Requires Financial Datasets API key
+```
+
+See [`report_generator/README.md`](report_generator/README.md) for full documentation, pipeline architecture, cost breakdown, and troubleshooting.
+
+---
+
 ## 🤝 How to Contribute
 
 1. Fork the repository

@@ -16,7 +16,7 @@ export const getEarnings = new DynamicStructuredTool({
   schema: EarningsInputSchema,
   func: async (input) => {
     const ticker = input.ticker.trim().toUpperCase();
-    const { data, url } = await api.get('/earnings', { ticker });
+    const { data, url } = await api.get('/earnings', { ticker }, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(data.earnings || {}, [url]);
   },
 });

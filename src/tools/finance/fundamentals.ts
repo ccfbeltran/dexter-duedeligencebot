@@ -46,7 +46,7 @@ const FinancialStatementsInputSchema = z.object({
 
 function createParams(input: z.infer<typeof FinancialStatementsInputSchema>): Record<string, string | number | undefined> {
   return {
-    ticker: input.ticker,
+    ticker: input.ticker.trim().toUpperCase(),
     period: input.period,
     limit: input.limit,
     report_period_gt: input.report_period_gt,
@@ -62,9 +62,9 @@ export const getIncomeStatements = new DynamicStructuredTool({
   schema: FinancialStatementsInputSchema,
   func: async (input) => {
     const params = createParams(input);
-    const { data, url } = await api.get('/financials/income-statements/', params);
+    const { data, url } = await api.get('/financials/income-statements/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(
-      stripFieldsDeep(data.income_statements || {}, REDUNDANT_FINANCIAL_FIELDS),
+      stripFieldsDeep(data.income_statements || [], REDUNDANT_FINANCIAL_FIELDS),
       [url]
     );
   },
@@ -76,9 +76,9 @@ export const getBalanceSheets = new DynamicStructuredTool({
   schema: FinancialStatementsInputSchema,
   func: async (input) => {
     const params = createParams(input);
-    const { data, url } = await api.get('/financials/balance-sheets/', params);
+    const { data, url } = await api.get('/financials/balance-sheets/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(
-      stripFieldsDeep(data.balance_sheets || {}, REDUNDANT_FINANCIAL_FIELDS),
+      stripFieldsDeep(data.balance_sheets || [], REDUNDANT_FINANCIAL_FIELDS),
       [url]
     );
   },
@@ -90,9 +90,9 @@ export const getCashFlowStatements = new DynamicStructuredTool({
   schema: FinancialStatementsInputSchema,
   func: async (input) => {
     const params = createParams(input);
-    const { data, url } = await api.get('/financials/cash-flow-statements/', params);
+    const { data, url } = await api.get('/financials/cash-flow-statements/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(
-      stripFieldsDeep(data.cash_flow_statements || {}, REDUNDANT_FINANCIAL_FIELDS),
+      stripFieldsDeep(data.cash_flow_statements || [], REDUNDANT_FINANCIAL_FIELDS),
       [url]
     );
   },
@@ -104,7 +104,7 @@ export const getAllFinancialStatements = new DynamicStructuredTool({
   schema: FinancialStatementsInputSchema,
   func: async (input) => {
     const params = createParams(input);
-    const { data, url } = await api.get('/financials/', params);
+    const { data, url } = await api.get('/financials/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(
       stripFieldsDeep(data.financials || {}, REDUNDANT_FINANCIAL_FIELDS),
       [url]

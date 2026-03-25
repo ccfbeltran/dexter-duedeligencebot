@@ -44,7 +44,7 @@ async function getScreenerFilters(): Promise<Record<string, unknown>> {
     return cachedFilters;
   }
 
-  const { data } = await api.get('/financials/search/screener/filters/', {});
+  const { data } = await api.get('/financials/search/screener/filters/', {}, { cacheable: true, maxAgeHours: 168 });
   cachedFilters = data;
   return data;
 }

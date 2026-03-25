@@ -7,7 +7,7 @@
  *
  * Cache files live in .dexter/cache/ (already gitignored via .dexter/*).
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync, renameSync } from 'fs';
 import { join, dirname } from 'path';
 import { createHash } from 'crypto';
 import { logger } from './logger.js';
@@ -77,15 +77,18 @@ export function buildCacheKey(
   const raw = `${endpoint}?${sortedParams}`;
   const hash = createHash('md5').update(raw).digest('hex').slice(0, 12);
 
-  // Turn "/prices/" → "prices"
+  // Turn "/prices/" → "prices", stripping any path-traversal characters
   const cleanEndpoint = endpoint
     .replace(/^\//, '')
     .replace(/\/$/, '')
+    .replace(/\.\./g, '')     // strip path traversal
+    .replace(/[^a-zA-Z0-9_\-/]/g, '_')  // only safe chars
     .replace(/\//g, '_');
 
   // Prefix with ticker when available for human-readable filenames (optional)
   const ticker = typeof params.ticker === 'string' ? params.ticker.toUpperCase() : null;
-  const prefix = ticker ? `${ticker}_` : '';
+  const safeTicker = ticker ? ticker.replace(/[^A-Z0-9.]/g, '') : null;
+  const prefix = safeTicker ? `${safeTicker}_` : '';
 
   return `${cleanEndpoint}/${prefix}${hash}.json`;
 }
@@ -124,11 +127,18 @@ function removeCacheFile(filepath: string): void {
 
 /**
  * Read a cached API response if it exists.
- * Returns null on cache miss or any read/parse error.
+ * Returns null on cache miss, expiry, or any read/parse error.
+ *
+ * @param maxAgeHours  Optional TTL in hours. If set and the cached entry is older
+ *                     than this, it's treated as a cache miss (stale data is NOT deleted
+ *                     — it serves as a fallback if the network call fails later).
+ *                     If omitted, cached data never expires (original behaviour for
+ *                     truly immutable data like SEC filings).
  */
 export function readCache(
   endpoint: string,
-  params: Record<string, string | number | string[] | undefined>
+  params: Record<string, string | number | string[] | undefined>,
+  maxAgeHours?: number
 ): { data: Record<string, unknown>; url: string } | null {
   const cacheKey = buildCacheKey(endpoint, params);
   const filepath = join(CACHE_DIR, cacheKey);
@@ -149,6 +159,16 @@ export function readCache(
       return null;
     }
 
+    // TTL check — return null (cache miss) if entry is older than maxAgeHours
+    if (maxAgeHours !== undefined) {
+      const cachedAt = new Date(parsed.cachedAt).getTime();
+      const ageMs = Date.now() - cachedAt;
+      const maxAgeMs = maxAgeHours * 60 * 60 * 1000;
+      if (ageMs > maxAgeMs) {
+        return null;  // Stale — keep file as fallback, but treat as miss
+      }
+    }
+
     return { data: parsed.data, url: parsed.url };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -157,6 +177,17 @@ export function readCache(
     removeCacheFile(filepath);
     return null;
   }
+}
+
+/**
+ * Try to read a stale cache entry (ignoring TTL) as a fallback when the API fails.
+ * Returns null if no cached file exists at all.
+ */
+export function readCacheStale(
+  endpoint: string,
+  params: Record<string, string | number | string[] | undefined>
+): { data: Record<string, unknown>; url: string } | null {
+  return readCache(endpoint, params);  // No maxAgeHours = never expires
 }
 
 /**
@@ -187,9 +218,14 @@ export function writeCache(
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
-    writeFileSync(filepath, JSON.stringify(entry, null, 2));
+    // Atomic write: write to temp file then rename to prevent corruption on crash
+    const tmpPath = `${filepath}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify(entry, null, 2));
+    renameSync(tmpPath, filepath);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.warn(`Cache write error: ${label} — ${message}`, { filepath });
+    // Clean up temp file if rename failed
+    try { unlinkSync(`${filepath}.tmp`); } catch { /* best-effort */ }
   }
 }

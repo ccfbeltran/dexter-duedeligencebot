@@ -17,22 +17,40 @@ export interface FilingItemTypes {
 
 let cachedItemTypes: FilingItemTypes | null = null;
 
+/** Hardcoded fallback when the API is unreachable — covers the most common items. */
+const FALLBACK_ITEM_TYPES: FilingItemTypes = {
+  '10-K': [
+    { name: 'Item-1', title: 'Business', description: 'Overview of the company operations' },
+    { name: 'Item-1A', title: 'Risk Factors', description: 'Key risks facing the company' },
+    { name: 'Item-7', title: 'MD&A', description: "Management's Discussion and Analysis" },
+    { name: 'Item-8', title: 'Financial Statements', description: 'Audited financial statements' },
+  ],
+  '10-Q': [
+    { name: 'Part-1,Item-1', title: 'Financial Statements', description: 'Unaudited financial statements' },
+    { name: 'Part-1,Item-2', title: 'MD&A', description: "Management's Discussion and Analysis" },
+    { name: 'Part-1,Item-3', title: 'Market Risk', description: 'Quantitative and qualitative disclosures' },
+    { name: 'Part-2,Item-1A', title: 'Risk Factors', description: 'Updates to risk factors' },
+  ],
+};
+
 /**
  * Fetches canonical item type names from the API.
- * Used to provide the inner LLM with exact item names for selective retrieval.
+ * Falls back to a hardcoded subset if the network call fails.
  */
 export async function getFilingItemTypes(): Promise<FilingItemTypes> {
   if (cachedItemTypes) {
     return cachedItemTypes;
   }
 
-  const response = await fetch('https://api.financialdatasets.ai/filings/items/types/');
-  if (!response.ok) {
-    throw new Error(`[Financial Datasets API] Failed to fetch filing item types: ${response.status}`);
+  try {
+    const { data } = await api.get('/filings/items/types/', {}, { cacheable: true, maxAgeHours: 168 });
+    const itemTypes = data as unknown as FilingItemTypes;
+    cachedItemTypes = itemTypes;
+    return itemTypes;
+  } catch {
+    cachedItemTypes = FALLBACK_ITEM_TYPES;
+    return FALLBACK_ITEM_TYPES;
   }
-  const itemTypes = (await response.json()) as FilingItemTypes;
-  cachedItemTypes = itemTypes;
-  return itemTypes;
 }
 
 const FilingsInputSchema = z.object({
@@ -59,11 +77,11 @@ export const getFilings = new DynamicStructuredTool({
   schema: FilingsInputSchema,
   func: async (input) => {
     const params: Record<string, string | number | string[] | undefined> = {
-      ticker: input.ticker,
+      ticker: input.ticker.trim().toUpperCase(),
       limit: input.limit,
       filing_type: input.filing_type,
     };
-    const { data, url } = await api.get('/filings/', params);
+    const { data, url } = await api.get('/filings/', params, { cacheable: true, maxAgeHours: 24 });
     return formatToolResult(data.filings || [], [url]);
   },
 });
@@ -89,7 +107,7 @@ export const get10KFilingItems = new DynamicStructuredTool({
   schema: Filing10KItemsInputSchema,
   func: async (input) => {
     const params: Record<string, string | string[] | undefined> = {
-      ticker: input.ticker.toUpperCase(),
+      ticker: input.ticker.trim().toUpperCase(),
       filing_type: '10-K',
       accession_number: input.accession_number,
       item: input.items, // API expects 'item' not 'items'
@@ -121,7 +139,7 @@ export const get10QFilingItems = new DynamicStructuredTool({
   schema: Filing10QItemsInputSchema,
   func: async (input) => {
     const params: Record<string, string | string[] | undefined> = {
-      ticker: input.ticker.toUpperCase(),
+      ticker: input.ticker.trim().toUpperCase(),
       filing_type: '10-Q',
       accession_number: input.accession_number,
       item: input.items, // API expects 'item' not 'items'
@@ -147,7 +165,7 @@ export const get8KFilingItems = new DynamicStructuredTool({
   schema: Filing8KItemsInputSchema,
   func: async (input) => {
     const params: Record<string, string | undefined> = {
-      ticker: input.ticker.toUpperCase(),
+      ticker: input.ticker.trim().toUpperCase(),
       filing_type: '8-K',
       accession_number: input.accession_number,
     };
